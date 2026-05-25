@@ -8,41 +8,33 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) return res.status(500).json({ error: 'API key not configured on server.' });
+  if (!apiKey) return res.status(500).json({ error: 'ANTHROPIC_API_KEY not set in environment variables.' });
 
-  const { imageBase64, imageMediaType } = req.body;
-  if (!imageBase64 || !imageMediaType) return res.status(400).json({ error: 'Missing image data.' });
+  let body = req.body;
+  if (!body || typeof body === 'string') {
+    try { body = JSON.parse(body); } catch { return res.status(400).json({ error: 'Invalid request body.' }); }
+  }
 
-  const prompt = `You are an expert art historian, curator, and art critic with deep knowledge spanning all periods, styles, and traditions of art history. Analyze this painting thoroughly.
+  const { imageBase64, imageMediaType } = body;
+  if (!imageBase64 || !imageMediaType) return res.status(400).json({ error: 'Missing imageBase64 or imageMediaType.' });
 
-Respond ONLY with a valid JSON object in this exact structure (no markdown, no backticks, no extra text):
+  const prompt = `You are an expert art historian and curator. Analyze this painting and respond ONLY with a valid JSON object, no markdown, no backticks, no extra text before or after:
 {
-  "title": "Name of the painting if known, or a descriptive title if unknown",
-  "artist": "Artist name and dates (e.g. Claude Monet, 1840–1926) or 'Unknown Artist'",
-  "confidence": "High / Medium / Low — your confidence in the attribution",
-  "period": "Art historical period or era",
-  "style": "Specific art style or movement",
-  "medium": "Likely medium (oil on canvas, watercolor, etc.)",
-  "year": "Approximate year or date range, or 'Unknown'",
-  "origin": "Country or region of origin",
-  "description": "A rich 3–4 sentence description of what is depicted in the painting, including subject matter, composition, and overall impression.",
-  "emotions": ["List", "of", "5 to 8", "emotion words", "the painting evokes"],
-  "technique": "2–3 sentences describing the artist's technique, brushwork, use of light, composition strategy, and painterly choices.",
-  "colors": [
-    {"name": "Color name", "hex": "#RRGGBB"},
-    {"name": "Color name", "hex": "#RRGGBB"},
-    {"name": "Color name", "hex": "#RRGGBB"},
-    {"name": "Color name", "hex": "#RRGGBB"},
-    {"name": "Color name", "hex": "#RRGGBB"}
-  ],
-  "context": "2–3 sentences on the historical, cultural, or biographical context of this work and its significance.",
-  "symbolism": [
-    {"element": "Element or symbol name", "significance": 85},
-    {"element": "Element or symbol name", "significance": 70},
-    {"element": "Element or symbol name", "significance": 55},
-    {"element": "Element or symbol name", "significance": 40}
-  ],
-  "insight": "A final curator's insight — 2–3 sentences on what makes this painting remarkable, its lasting legacy, or what a viewer should take away from it."
+  "title": "painting title or descriptive title",
+  "artist": "Artist Name (dates) or Unknown Artist",
+  "confidence": "High / Medium / Low",
+  "period": "art historical period",
+  "style": "art style or movement",
+  "medium": "oil on canvas / watercolor / etc",
+  "year": "year or date range",
+  "origin": "country or region",
+  "description": "3-4 sentence rich description",
+  "emotions": ["emotion1","emotion2","emotion3","emotion4","emotion5"],
+  "technique": "2-3 sentences on brushwork, light, composition",
+  "colors": [{"name":"Color Name","hex":"#RRGGBB"},{"name":"Color Name","hex":"#RRGGBB"},{"name":"Color Name","hex":"#RRGGBB"},{"name":"Color Name","hex":"#RRGGBB"},{"name":"Color Name","hex":"#RRGGBB"}],
+  "context": "2-3 sentences on historical and cultural context",
+  "symbolism": [{"element":"element name","significance":85},{"element":"element name","significance":70},{"element":"element name","significance":55},{"element":"element name","significance":40}],
+  "insight": "2-3 sentences curator insight"
 }`;
 
   try {
@@ -66,12 +58,12 @@ Respond ONLY with a valid JSON object in this exact structure (no markdown, no b
       })
     });
 
+    const data = await anthropicRes.json();
+
     if (!anthropicRes.ok) {
-      const err = await anthropicRes.json().catch(() => ({}));
-      return res.status(anthropicRes.status).json({ error: err.error?.message || 'Anthropic API error' });
+      return res.status(anthropicRes.status).json({ error: data.error?.message || 'Anthropic API error' });
     }
 
-    const data = await anthropicRes.json();
     const text = data.content.map(b => b.text || '').join('');
     const clean = text.replace(/```json|```/g, '').trim();
     const parsed = JSON.parse(clean);
